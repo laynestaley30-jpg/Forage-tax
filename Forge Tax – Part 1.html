@@ -1,0 +1,135 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Forge Tax – Part 1</title>
+<style>
+:root{--bg:#0b0806;--fg:#f0e2c8;--ac:#ff8a2a;--pn:rgba(18,12,8,.82);--bd:#6a431f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:15px/1.35 "Palatino Linotype",Palatino,"Book Antiqua",serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;left:0;top:0;display:block}
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.chip{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:4px 9px;white-space:nowrap}
+#msg{position:fixed;left:0;right:0;top:28%;text-align:center;font-size:24px;color:var(--ac);text-shadow:0 0 14px #000,0 0 4px #000;pointer-events:none;opacity:0;transition:opacity .3s;padding:0 14px}
+#bot{position:fixed;left:0;right:0;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom,0px) + 10px);display:flex;flex-direction:column;gap:8px;align-items:center}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;color:var(--fg);background:var(--pn);border:1px solid var(--bd);border-radius:10px;padding:10px 16px;touch-action:manipulation}
+button.on{border-color:var(--ac);color:var(--ac)}
+button.go{background:#6b2f0c;border-color:var(--ac)}
+button:disabled{opacity:.4}
+#info{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:6px 12px;text-align:center;min-width:240px}
+.bar{height:8px;background:#2a1d12;border-radius:4px;margin-top:5px;position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#b33,#fa3,#ffe)}
+.bar b{position:absolute;top:0;bottom:0;background:rgba(90,255,130,.35)}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.86);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px}
+</style></head><body>
+<div id="hud"><span class="chip" id="cR"></span><span class="chip" id="cT"></span><span class="chip" id="cG"></span><span class="chip" id="cB"></span></div>
+<div id="msg"></div>
+<div id="bot"><div id="info"><div id="it"></div><div class="bar"><i id="hf"></i><b style="left:50%;width:35%"></b></div></div><div class="row" id="act"></div><div class="row" id="nav"></div></div>
+<div id="ov"><h2 id="oh"></h2><div id="ot"></div><button class="go" onclick="reset()">Forge again</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),D=Math.PI/180;
+let S,ac,best=0,shake=0,bellT=0,flare=0,kick=0,hT=1,by=1.12,yaw=0,ty=0,pl=0,mt,lt="";
+try{best=+localStorage.getItem("ft_best")||0}catch(e){}
+const ST=[{n:"Furnace",a:60},{n:"Anvil",a:0},{n:"Bell",a:-60}];
+const tax=r=>Math.round(25*Math.pow(1.6,r-1)/5)*5,val=l=>Math.round(10*Math.pow(1.45,l)),
+hm=h=>h<50?.4+.6*h/50:h>85?1-.5*(h-85)/15:1,
+ch=()=>S.blade?Math.max(.08,.92-.04*S.blade.l)*hm(S.blade.h):0;
+function beep(f,d=.12,t="square",v=.08,s=0){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;o.type=t;o.frequency.setValueAtTime(f,n);if(s)o.frequency.exponentialRampToValueAtTime(s,n+d);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(n+d)}catch(e){}}
+
+/* scene */
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(R.domElement);
+const sc=new THREE.Scene();sc.background=new THREE.Color(0x0b0806);sc.fog=new THREE.FogExp2(0x0b0806,.07);
+const cam=new THREE.PerspectiveCamera(70,1,.1,60);cam.rotation.order="YXZ";
+function rs(){const w=innerWidth,h=innerHeight;R.setSize(w,h);cam.aspect=w/h;cam.fov=w<h?95:70;cam.updateProjectionMatrix()}
+addEventListener("resize",rs);rs();
+const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.8,metalness:.1},o));
+const B=(w,h,d,m,x,y,z,p)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);(p||sc).add(o);return o};
+const G=(a,r)=>{const g=new THREE.Group();g.position.set(-Math.sin(a*D)*r,0,-Math.cos(a*D)*r);g.rotation.y=a*D;sc.add(g);return g};
+const L=(c,i,d,p,x,y,z)=>{const l=new THREE.PointLight(c,i,d);l.position.set(x,y,z);p.add(l);return l};
+B(18,8,18,M(0x1d1712,{side:THREE.BackSide,roughness:1}),0,4,0);
+sc.add(new THREE.AmbientLight(0x4a3828,.9));
+/* furnace + blade rack */
+const gF=G(60,3),stone=M(0x2b2521,{roughness:1});
+B(1.4,1.4,1.1,stone,0,.7,0,gF);B(.5,1.3,.5,stone,.3,2,-.2,gF);
+const mouth=new THREE.Mesh(new THREE.PlaneGeometry(.8,.55),new THREE.MeshBasicMaterial({color:0xff7a1a}));mouth.position.set(0,.8,.56);gF.add(mouth);
+const fl=L(0xff6a1a,2,9,gF,0,1,1.3);
+const rack=[];for(let i=0;i<5;i++){const r=B(.05,.8,.025,M(0x8a8f96,{metalness:.8,roughness:.4}),-1.05+i*.075,.6,.3,gF);r.rotation.z=-.12;rack.push(r)}
+/* anvil + hammer */
+const gA=G(0,2.6),mt2=M(0x3b3d44,{metalness:.7,roughness:.45});
+B(.8,.5,.55,mt2,0,.25,0,gA);B(.5,.4,.4,mt2,0,.7,0,gA);B(1.2,.22,.6,mt2,0,.99,0,gA);
+const hn=new THREE.Mesh(new THREE.CylinderGeometry(0,.18,.5,8),mt2);hn.rotation.z=-Math.PI/2;hn.position.set(.85,.99,0);gA.add(hn);
+L(0xffb060,1.3,8,gA,0,1.8,.5);
+const hg=new THREE.Group();hg.position.set(0,1.55,-2);sc.add(hg);
+B(.06,.06,.65,M(0x5a3a1c),0,0,-.32,hg);B(.14,.14,.3,M(0x6a6e75,{metalness:.8}),0,0,-.66,hg);
+/* bell */
+const gB=G(-60,3),wood=M(0x2b2521);
+B(1.6,.14,.14,wood,0,2.7,0,gB);B(.14,2.7,.14,wood,-.75,1.35,0,gB);B(.14,2.7,.14,wood,.75,1.35,0,gB);
+const bp=new THREE.Group();bp.position.set(0,2.65,0);gB.add(bp);
+B(.04,.35,.04,wood,0,-.18,0,bp);
+const bell=new THREE.Mesh(new THREE.CylinderGeometry(.14,.4,.65,20),M(0xd4a017,{metalness:.9,roughness:.3,emissive:0x331a00}));bell.position.y=-.5;bp.add(bell);
+const cl=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),M(0x6b4a0a));cl.position.y=-.9;bp.add(cl);
+/* dragon */
+const gD=G(180,6.5),dm=M(0x120e0c,{roughness:1}),eyes=[];
+B(3,2,2.4,dm,0,3,0,gD);B(2,1,1.6,dm,0,2.6,1.6,gD);
+[-.8,.8].forEach(x=>{const e=new THREE.Mesh(new THREE.SphereGeometry(.2,10,8),new THREE.MeshBasicMaterial({color:0xff3010}));e.position.set(x,3.5,1.25);gD.add(e);eyes.push(e);
+const h=new THREE.Mesh(new THREE.ConeGeometry(.25,1.2,6),dm);h.position.set(x*1.3,4.5,.2);gD.add(h)});
+const dl=L(0xff2a10,1,14,gD,0,3.5,2.5);
+/* sword (lies along local X) */
+const sw=new THREE.Group(),bm=M(0x9aa3ad,{metalness:.85,roughness:.3,emissive:0xff4a10,emissiveIntensity:0});
+B(.9,.02,.07,bm,.1,0,0,sw);B(.05,.05,.3,M(0xb8902a,{metalness:.8}),-.35,0,0,sw);B(.28,.045,.045,M(0x4a2a14),-.49,0,0,sw);
+sw.scale.setScalar(1.5);sc.add(sw);
+const TC=[0x9aa3ad,0x7fb4ff,0xffd24a,0xc27bff,0xffffff];
+/* sparks */
+const NP=80,pg=new THREE.BufferGeometry(),pp=new Float32Array(NP*3),pv=new Float32Array(NP*3);
+pg.setAttribute("position",new THREE.BufferAttribute(pp,3));
+const pm=new THREE.PointsMaterial({color:0xffa040,size:.09,transparent:true,opacity:0}),pts=new THREE.Points(pg,pm);pts.frustumCulled=false;sc.add(pts);
+function spark(c,s){pm.color.setHex(c);pm.opacity=1;pl=1;for(let i=0;i<NP;i++){const j=i*3;pp.set([sw.position.x,sw.position.y+.1,sw.position.z],j);const v=s*(.4+Math.random());pv[j]=(Math.random()-.5)*v;pv[j+1]=Math.random()*v;pv[j+2]=(Math.random()-.5)*v}}
+
+/* game */
+function say(s){const m=$("msg");m.textContent=s;m.style.opacity=1;clearTimeout(mt);mt=setTimeout(()=>m.style.opacity=0,1600)}
+function bar(){const b=S.blade;$("hf").style.width=(b?b.h:0)+"%";const s=b?`Blade +${b.l}, worth ${val(b.l)}g, ${Math.round(ch()*100)}% to hit`:S.blades?"No blade in hand. Take one at the furnace.":"No blades left. Sell, or ring the bell.";if(s!==lt){$("it").textContent=s;lt=s}}
+function place(){const a=ST[S.st].a*D,r=S.st==0?2.2:2.6;by=S.st==0?.95:1.12;sw.position.set(-Math.sin(a)*r,by,-Math.cos(a)*r);sw.rotation.y=a;sw.visible=!!S.blade&&S.st<2}
+function ui(){
+ $("cR").textContent="Round "+S.round+" (best "+best+")";$("cT").textContent="Tax "+S.tax+"g";$("cG").textContent="Gold "+S.gold+"g";$("cB").textContent="Blades "+S.blades;
+ rack.forEach((r,i)=>r.visible=i<S.blades);
+ $("nav").innerHTML=ST.map((s,i)=>`<button class="${i==S.st?"on":""}" onclick="go(${i})">${s.n}</button>`).join("");
+ const b=S.blade,a=[];
+ if(S.st==0)a.push(["Take blade","takeB()",!b&&S.blades>0],["Heat","heat()",!!b]);
+ if(S.st==1)a.push(["Strike","strike()",!!b],["Sell for "+(b?val(b.l):0)+"g","sell()",!!b]);
+ if(S.st==2)a.push(["Ring bell, pay "+S.tax+"g","ring()",true]);
+ $("act").innerHTML=a.map(([n,f,e])=>`<button class="go" onclick="${f}" ${e?"":"disabled"}>${n}</button>`).join("");
+ place();
+}
+function go(i){if(S.busy||S.over)return;S.st=i;S.warn=0;ty=ST[i].a*D;ui()}
+function reset(){S={gold:0,round:1,tax:tax(1),blades:5,blade:null,st:0,over:false,busy:false,warn:0};$("ov").style.display="none";ty=ST[0].a*D;ui();say("Take a blade, heat it, strike it.")}
+function takeB(){if(S.blade||!S.blades||S.over)return;S.blades--;S.blade={l:0,h:10};beep(300,.1,"triangle");ui()}
+function heat(){if(!S.blade||S.over)return;S.blade.h=Math.min(100,S.blade.h+14);beep(90,.15,"sawtooth",.05,150)}
+function strike(){const b=S.blade;if(!b||S.busy||S.over)return;S.busy=true;hT=0;setTimeout(()=>{
+ const ok=Math.random()<ch();kick=1;shake=.12;
+ if(ok){b.l++;b.h=Math.max(0,b.h-10);spark(0xffa040,4);beep(180,.1,"square",.1,60);beep(660+b.l*30,.18,"triangle",.07);say("+"+b.l+"  worth "+val(b.l)+"g")}
+ else{S.blade=null;spark(0xffffff,7);shake=.4;beep(300,.5,"sawtooth",.12,40);say("It shattered!")}
+ S.busy=false;ui()},110)}
+function sell(){const b=S.blade;if(!b||S.over)return;const v=val(b.l);S.gold+=v;S.blade=null;beep(900,.08,"triangle");beep(1200,.12,"triangle");say("Sold for "+v+"g");ui()}
+function ring(){if(S.over||S.busy)return;
+ if(S.gold<S.tax&&!S.warn){S.warn=1;say("Short by "+(S.tax-S.gold)+"g. Ring again to face the dragon.");return}
+ S.busy=true;bellT=1.8;flare=1;ty=180*D;beep(520,1.4,"sine",.14);beep(780,1.2,"sine",.07);
+ setTimeout(()=>{if(S.gold>=S.tax){S.gold-=S.tax;S.round++;S.tax=tax(S.round);S.blades=5;S.busy=false;beep(110,.6,"sawtooth",.1,70);say("Tribute accepted. Round "+S.round);go(1)}else lose()},1900)}
+function lose(){S.over=true;S.busy=false;best=Math.max(best,S.round);try{localStorage.setItem("ft_best",best)}catch(e){}
+ $("oh").textContent="The dragon takes the forge";$("ot").textContent="You owed "+S.tax+"g and held "+S.gold+"g. You reached round "+S.round+" (best "+best+").";$("ov").style.display="flex";beep(80,1,"sawtooth",.15,30);shake=.5}
+
+/* loop */
+let t0=performance.now();
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-t0)/1e3);t0=now;const t=now/1e3;
+ yaw+=(((ty-yaw+3*Math.PI)%(2*Math.PI))-Math.PI)*Math.min(1,dt*6);
+ shake*=Math.pow(.02,dt);cam.position.set((Math.random()-.5)*shake,1.6+(Math.random()-.5)*shake,0);cam.rotation.y=yaw;cam.rotation.x=-.2;
+ const b=S.blade;if(b&&S.st==1&&!S.over)b.h=Math.max(0,b.h-6*dt);
+ if(b){bm.color.setHex(TC[Math.min(4,b.l/5|0)]);bm.emissiveIntensity=b.h/55}
+ fl.intensity=1.8+Math.sin(t*13)*.25+Math.random()*.3;
+ bellT=Math.max(0,bellT-dt);bp.rotation.z=Math.sin(t*14)*.35*bellT;
+ flare=Math.max(0,flare-dt);eyes.forEach(e=>e.scale.setScalar(1+.12*Math.sin(t*2)+flare*.8));dl.intensity=1+flare*3;
+ hT+=dt;hg.rotation.x=hT<.1?.9-14.5*hT:-.55+1.45*Math.min(1,(hT-.1)/.4);
+ kick*=Math.pow(.001,dt);sw.position.y=by+kick*.06;sw.rotation.z=kick*.12;
+ if(pl>0){for(let i=0;i<NP;i++){const j=i*3;pv[j+1]-=9*dt;pp[j]+=pv[j]*dt;pp[j+1]+=pv[j+1]*dt;pp[j+2]+=pv[j+2]*dt}pg.attributes.position.needsUpdate=true;pl-=dt*1.2;pm.opacity=Math.max(0,pl)}
+ bar();R.render(sc,cam)}
+reset();requestAnimationFrame(loop);
+</script><script>document.title='Forge Tax';const TY=['Splitblade','Holy Sword','Runeblade','Dragonfang','Fishblade','World Tree','Funerary Sword'],RL=[['luck','Lucky horseshoe','+6% hit chance'],['soft','Soft iron','no shatter below +5'],['ember','Ember core','Frenzy lasts 4s longer'],['quick','Quick charge','Frenzy after 6 forges'],['scale','Dragon scale','half the rage'],['tick','Extra ticket','one more relic choice'],['spare','Spare blade','+1 blade each day'],['haggle','Haggler','tribute 15% lower']],AC={ten:'One more swing: forge a sword to +10',frenzy:'Frenzy unleashed for the first time',win:'Contract complete: beat the dragon',job:'A job for life: pay tribute after the contract'};TY.forEach((n,i)=>AC['m'+i]=n+' mastery: reach +30');let A={};try{A=JSON.parse(localStorage.getItem('ft_a')||'{}')}catch(e){}ST.length=0;ST.push({n:'Furnace',a:60},{n:'Anvil',a:0},{n:'Counter',a:-60},{n:'Relics',a:120});const has=i=>S.rel.includes(i),VAL=l=>Math.round(5*Math.pow(1.3,l)),Q=d=>Math.round(12*Math.pow(1.45,d-1)*(has('haggle')?.85:1)),FN=()=>has('quick')?6:10,SUM=()=>S.cnt.reduce((a,b)=>a+VAL(b.l),0),CH=()=>{const b=S.blade;if(!b)return 0;if(S.frz>0||(has('soft')&&b.l<5))return 1;return Math.min(1,(Math.max(.2,.95-.025*b.l)+(has('luck')?.06:0))*hm(b.h))};const gp=(g,a,r)=>{g.position.set(-Math.sin(a*D)*r,0,-Math.cos(a*D)*r);g.rotation.y=a*D};gp(gD,-60,8);const wd=M(0x15110e,{metalness:.5}),gBr=G(-60,5.4);for(let i=0;i<11;i++)B(.07,3.6,.07,wd,(i-5)*.3,1.8,0,gBr);B(3.4,.1,.1,wd,0,.3,0,gBr);B(3.4,.1,.1,wd,0,3.5,0,gBr);B(1.9,.9,.7,M(0x3a2a1a),0,.45,.85,gB);const lay=[];for(let i=0;i<6;i++)lay.push(B(.06,.02,.6,M(0x9aa3ad,{metalness:.8,roughness:.4}),-.75+i*.3,.92,.85,gB));const gM=G(120,3),mc=M(0x4a1220,{roughness:.6,metalness:.3});B(1.1,2.1,.8,mc,0,1.05,0,gM);B(1.2,.2,.9,mc,0,2.2,0,gM);B(.5,.12,.05,M(0x111111),0,.95,.41,gM);const scr=new THREE.Mesh(new THREE.PlaneGeometry(.75,.5),new THREE.MeshBasicMaterial({color:0x2aff88}));scr.position.set(0,1.55,.41);gM.add(scr);const lv=new THREE.Group();lv.position.set(.6,1.2,0);gM.add(lv);B(.05,.6,.05,M(0x999999),0,.3,0,lv);const kn=new THREE.Mesh(new THREE.SphereGeometry(.1,10,8),M(0xcc2222));kn.position.y=.62;lv.add(kn);L(0x2aff88,1,6,gM,0,1.6,1.2);function ovl(h,t,b){const o=$('ov');o.innerHTML='<h2>'+h+'</h2><div>'+t+'</div>'+b.map(([n,f])=>`<button class='go' onclick='${f}'>${n}</button>`).join('');o.style.display='flex'}function cls(){$('ov').style.display='none'}function ach(k){if(A[k])return;A[k]=1;try{localStorage.setItem('ft_a',JSON.stringify(A))}catch(e){}setTimeout(()=>say('Trophy: '+AC[k]),1700)}function tro(){ovl('Trophies',Object.keys(AC).map(k=>(A[k]?'✓ ':'– ')+AC[k]).join('<br>'),[['Close','cls()']])}function reset(){S={day:1,blades:3,blade:null,cnt:[],rel:[],rage:0,frz:0,cd:0,st:0,over:false,busy:false,opt:null,top:0,end:false,warn:0};cls();ty=60*D;ui();say('Forge swords. Pay the dragon.')}function takeB(){if(S.blade||!S.blades||S.over)return;S.blades--;S.blade={l:0,h:10,n:0,t:Math.random()*TY.length|0};beep(300,.1,'triangle');ui()}function layB(){if(!S.blade)return;S.cnt.push(S.blade);S.blade=null;beep(400,.1,'triangle');ui()}function back(){if(S.blade||!S.cnt.length)return;S.blade=S.cnt.pop();ui()}function ins(){const b=S.blade,p=RL.filter(r=>!has(r[0]));if(!b||S.opt)return;if(!p.length){say('The machine is empty.');return}S.blade=null;p.sort(()=>Math.random()-.5);S.opt=p.slice(0,3+(has('tick')?1:0)).map(r=>({id:r[0],n:r[1],d:r[2]}));lv.rotation.x=.9;scr.material.color.setHex(0xffd24a);setTimeout(()=>{lv.rotation.x=0;scr.material.color.setHex(0x2aff88)},450);beep(700,.2,'square',.06,300);ui()}function pick(i){const r=S.opt[i];S.rel.push(r.id);S.opt=null;beep(500,.1,'triangle');beep(900,.2,'triangle');say(r.n+' acquired');ui()}function strike(){const b=S.blade;if(!b||S.busy||S.over||Date.now()<S.cd)return;S.cd=Date.now()+(S.frz>0?350:150);S.busy=true;hT=0;setTimeout(()=>{let ok=Math.random()<CH(),fr=0;if(!(S.frz>0)&&b.n>=FN()){S.frz=5+(has('ember')?4:0);b.n=0;ok=true;fr=1;flare=1;ach('frenzy')}else if(ok&&!(S.frz>0))b.n++;kick=1;shake=.12;if(ok){b.l++;b.h=Math.max(0,b.h-10);S.top=Math.max(S.top,VAL(b.l));spark(fr?0xffee88:0xffa040,fr?7:4);beep(180,.1,'square',.1,60);beep(660+b.l*20,.18,'triangle',.07);say((fr?'Frenzy! ':'')+'+'+b.l+', worth '+VAL(b.l));if(b.l==10)ach('ten');if(b.l==30)ach('m'+b.t)}else{S.blade=null;spark(0xffffff,7);shake=.4;beep(300,.5,'sawtooth',.12,40);say('It shattered!')}S.busy=false;ui()},110)}function ring(){if(S.over||S.busy)return;const q=Q(S.day),s=SUM();if(s<q&&S.blade&&!S.warn){S.warn=1;say('Short by '+(q-s)+'. Lay your blade first, or ring again.');return}S.busy=true;bellT=1.8;flare=1;beep(520,1.4,'sine',.14);beep(780,1.2,'sine',.07);setTimeout(()=>{S.busy=false;S.cnt=[];S.blades=3+(has('spare')?1:0);if(s>=q){beep(110,.6,'sawtooth',.1,70);if(S.end)ach('job');S.day++;ui();if(S.day>21&&!S.end)return ovl('The contract is paid','Your best sword this run is worth '+S.top+'. The dragon has 3000 HP.',[['Fight the dragon','fight()'],['Keep paying','keep()']]);say('Tribute paid. Day '+S.day)}else{S.rage+=(10+40*(1-s/q))*(has('scale')?.5:1);beep(80,.7,'sawtooth',.14,40);shake=.3;if(S.rage>=100)return lose();S.day++;ui();say('Short by '+(q-s)+'. The dragon’s rage grows.')}},1900)}function keep(){S.end=true;cls();ui();say('Endless mode')}function fight(){if(S.top>=3000){ach('win');ovl('The dragon falls','Your contract is complete.',[['Keep paying','keep()'],['New run','reset()']])}else ovl('The dragon shrugs you off','Your best sword dealt '+S.top+' of 3000.',[['Keep paying','keep()'],['New run','reset()']])}function lose(){S.over=true;S.busy=false;best=Math.max(best,S.day);try{localStorage.setItem('ft_best',best)}catch(e){}ovl('The dragon takes the forge','You reached day '+S.day+' (best '+best+').',[['Forge again','reset()']]);beep(80,1,'sawtooth',.15,30);shake=.5}function ui(){const b=S.blade,a=[];$('cR').textContent='Day '+S.day+(S.end?'':'/21');$('cT').textContent='Tribute '+SUM()+'/'+Q(S.day);$('cG').textContent='Rage '+Math.round(S.rage)+'%';$('cB').textContent='Blades '+S.blades;rack.forEach((r,i)=>r.visible=i<S.blades);lay.forEach((r,i)=>r.visible=i<S.cnt.length);eyes.forEach(e=>e.material.color.setHSL(.02,1,.3+S.rage/200));$('nav').innerHTML=ST.map((s,i)=>`<button class='${i==S.st?'on':''}' onclick='go(${i})'>${s.n}</button>`).join('')+`<button onclick='tro()'>Trophies</button>`;if(S.st==0)a.push(['Take blade','takeB()',!b&&S.blades>0],['Heat','heat()',!!b]);if(S.st==1)a.push(['Strike','strike()',!!b]);if(S.st==2)a.push(['Lay on counter','layB()',!!b],['Take back','back()',!b&&S.cnt.length>0],['Ring bell','ring()',true]);if(S.st==3){if(S.opt)S.opt.forEach((r,i)=>a.push([r.n+': '+r.d,`pick(${i})`,true]));else a.push(['Insert blade','ins()',!!b])}$('act').innerHTML=a.map(([n,f,e])=>`<button class='go' onclick='${f}' ${e?'':'disabled'}>${n}</button>`).join('');place()}function bar(){const b=S.blade,n=FN();$('hf').style.width=(b?b.h:0)+'%';const f=S.frz>0?'Frenzy '+S.frz.toFixed(1)+'s':b?(b.n>=n?'Frenzy ready, strike!':'Frenzy '+b.n+'/'+n):'',s=b?TY[b.t]+' +'+b.l+', worth '+VAL(b.l)+', '+Math.round(CH()*100)+'% to hit. '+f:S.blades?'No blade in hand. Take one at the furnace.':'No blades left. Lay swords on the counter and ring the bell.';if(s!==lt){$('it').textContent=s;lt=s}}setInterval(()=>{if(S.frz>0){S.frz=Math.max(0,S.frz-.1);if(S.blade)S.blade.h=100;if(!S.frz)say('Frenzy ends')}bm.emissive.setHex(S.frz>0?0xffee88:0xff4a10)},100);reset();</script></body></html>
